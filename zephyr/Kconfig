@@ -66,6 +66,12 @@ config MICROPY_USB_DEVICE_PID
 	hex "USB PID"
 	default 0x0001
 
+config MICROPY_STDIO_HOOK
+	bool "REPL stream of the application"
+	help
+	  The application may set mp_hal_stdio_hook (ports/zephyr/stdio_hook.h): while the
+	  hook is active, the REPL reads and writes through it instead of the console.
+
 choice MICROPY_CONFIG_ROM_LEVEL
 	prompt  "MicroPython Features level"
 	default MICROPY_CONFIG_ROM_LEVEL_BASIC_FEATURES

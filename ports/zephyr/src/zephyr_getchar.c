@@ -41,6 +41,9 @@ static int console_irq_input_hook(uint8_t ch) {
     } else {
         uart_ringbuf[i_put] = ch;
         i_put = i_next;
+        #ifdef CONFIG_MICROPY_STDIO_HOOK
+        mp_hal_signal_event();  // wakes mp_hal_stdin_rx_chr(), which then does not poll
+        #endif
     }
     return 1;
 }

@@ -33,6 +33,11 @@
 #include <zephyr/device.h>
 #include <zephyr/console/console.h>
 #include <zephyr/drivers/uart.h>
+#ifdef CONFIG_MICROPY_STDIO_HOOK
+#include "stdio_hook.h"
+
+const struct mp_hal_stdio_hook *volatile mp_hal_stdio_hook;
+#endif
 
 /*
  * Core UART functions to implement for a port
@@ -40,7 +45,18 @@
 
 uintptr_t mp_hal_stdio_poll(uintptr_t poll_flags) {
     uintptr_t ret = 0;
+    #ifdef CONFIG_MICROPY_STDIO_HOOK
+    const struct mp_hal_stdio_hook *hook = mp_hal_stdio_hook;
+    int hook_rd = (hook != NULL && (poll_flags & MP_STREAM_POLL_RD)) ? hook->poll() : MP_HAL_STDIO_HOOK_INACTIVE;
+    #endif
     if (poll_flags & MP_STREAM_POLL_RD) {
+        #ifdef CONFIG_MICROPY_STDIO_HOOK
+        if (hook_rd != MP_HAL_STDIO_HOOK_INACTIVE) {
+            if (hook_rd > 0) {
+                ret |= MP_STREAM_POLL_RD;
+            }
+        } else
+        #endif
         #ifdef CONFIG_CONSOLE_SUBSYS
         // It's not easy to test if tty is readable, so just unconditionally set it for now.
         ret |= MP_STREAM_POLL_RD;
@@ -60,21 +76,45 @@ uintptr_t mp_hal_stdio_poll(uintptr_t poll_flags) {
 int mp_hal_stdin_rx_chr(void) {
     for (;;) {
         int _chr;
+        #ifdef CONFIG_MICROPY_STDIO_HOOK
+        const struct mp_hal_stdio_hook *hook = mp_hal_stdio_hook;
+        _chr = hook != NULL ? hook->rx() : MP_HAL_STDIO_HOOK_INACTIVE;
+        if (_chr == MP_HAL_STDIO_HOOK_INACTIVE)
+        #endif
+        {
         #ifdef CONFIG_CONSOLE_SUBSYS
         _chr = console_getchar();
         #else
         _chr = zephyr_getchar();
         #endif
+        }
         if (_chr >= 0) {
             return _chr;
         }
+        #ifdef CONFIG_MICROPY_STDIO_HOOK
+        // Idle until an input byte (zephyr_getchar.c) or the application's stream (hook) signals the
+        // event: no wake-up every millisecond. The long timeout only covers a signal that never comes.
+        mp_event_wait_ms(1000);
+        #else
         mp_event_wait_ms(1);
+        #endif
     }
 }
 
 // Send string of given length
 mp_uint_t mp_hal_stdout_tx_strn(const char *str, mp_uint_t len) {
     mp_uint_t ret = len;
+    #ifdef CONFIG_MICROPY_STDIO_HOOK
+    const struct mp_hal_stdio_hook *hook = mp_hal_stdio_hook;
+    if (hook != NULL) {
+        mp_uint_t done = hook->tx(str, len);
+        if (done > len) {
+            done = len;
+        }
+        str += done;
+        len -= done;
+    }
+    #endif
     #ifdef CONFIG_CONSOLE_SUBSYS
     while (len--) {
         char c = *str++;
@@ -84,8 +124,15 @@ mp_uint_t mp_hal_stdout_tx_strn(const char *str, mp_uint_t len) {
         }
     }
     #else
+    #if defined(CONFIG_MICROPY_STDIO_HOOK) && DT_HAS_CHOSEN(zephyr_shell_uart)
+    // With the application's stream hook the local console is the shell's port (the application's
+    // zephyr,console may be a log UART).
+    static const struct device *uart_console_dev =
+        DEVICE_DT_GET(DT_CHOSEN(zephyr_shell_uart));
+    #else
     static const struct device *uart_console_dev =
         DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
+    #endif
 
     while (len--) {
         uart_poll_out(uart_console_dev, *str++);
