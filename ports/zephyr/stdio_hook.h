@@ -2,7 +2,7 @@
 //
 // An application's own REPL stream (CONFIG_MICROPY_STDIO_HOOK): while it is active, the REPL's
 // input and output go through it instead of the console UART or console subsystem. Used by the
-// ESP-SDR multiapp host to give the REPL to an SSH session.
+// zsdr multiapp host to give the REPL to an SSH session.
 #ifndef MICROPY_INCLUDED_ZEPHYR_STDIO_HOOK_H
 #define MICROPY_INCLUDED_ZEPHYR_STDIO_HOOK_H
 
